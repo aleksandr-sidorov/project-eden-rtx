@@ -1,0 +1,25 @@
+# Isolated Remix execution directory (contains linked GOG assets, NVIDIA Remix binaries, captures, logs)
+runtime/
+
+# Build artifacts for C++ d3d8 shim
+src/d3d8_shim/*.obj
+src/d3d8_shim/*.lib
+src/d3d8_shim/*.exp
+src/d3d8_shim/*.dll
+src/d3d8_shim/*.pdb
+src/d3d8_shim/*.ilk
+
+# Python & OS noise
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
+*.log
+
+# Raw ComfyUI scratch outputs & heavy checkpoints (keep only final curated textures in mod/textures/)
+workflows/output/
+workflows/models/
+*.safetensors
+*.ckpt
+*.bmp

@@ -1,0 +1,14 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Eden"
+        string lightspeed_layer_type = "replacement"
+    }
+    metersPerUnit = 1
+    subLayers = [
+        @./layers/intro_lights.usda@,
+        @./layers/menu_lights.usda@,
+        @./layers/shared_materials.usda@
+    ]
+    upAxis = "Y"
+)

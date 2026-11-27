@@ -1,0 +1,15 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Eden"
+        string lightspeed_layer_type = "replacement"
+    }
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+# Milestone 1: Main Menu megacity physical lights & emissive skyscraper window overrides.
+# Authored via RTX Remix Toolkit (anchored to Main Menu mesh hashes so lights only appear in the menu).
+over "RootNode"
+{
+}

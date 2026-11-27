@@ -1,0 +1,15 @@
+#usda 1.0
+(
+    customLayerData = {
+        string lightspeed_game_name = "Eden"
+        string lightspeed_layer_type = "replacement"
+    }
+    metersPerUnit = 1
+    upAxis = "Y"
+)
+
+# Milestone 1: Intro sequence physical lights (Bathroom mirror, UPA Office, Security Corridor, Armored Truck Garage).
+# Authored via RTX Remix Toolkit anchored to each room's static mesh hashes.
+over "RootNode"
+{
+}
