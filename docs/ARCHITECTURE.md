@@ -27,10 +27,11 @@ D:\Projects\project-eden-rtx\      (GIT REPOSITORY)
 Because Windows loads DLLs from the directory of the launched executable path (`runtime\Eden.exe`), launching from `runtime\` loads our `d3d8.dll` → `d3d8to9.dll` → `d3d9.dll` → `.trex\d3d9.dll` pipeline while launching from `D:\GOGGames\Project Eden\Eden.exe` runs pure vanilla Direct3D 8!
 
 ### In-Memory Registry Isolation (`src/d3d8_shim/d3d8_shim.cpp`)
-Both vanilla and Remix `Eden.exe` read graphics settings from `HKCU\Software\Core Design\Project Eden\1.0\GfxHardware\<AdapterGUID>\HAL 888`.
-- Vanilla needs `DrawFog=1` and `TEXTURE_LIGHTMAP=1` to look authentic.
-- RTX Remix needs `DrawFog=0` (prevents Core Design's 2-pass coplanar Z-fighting fog mesh), `TEXTURE_LIGHTMAP=0`, `TEXTURE_BUMP=0`, `TEXTURE_ENVIROMENT=0`, `LastFrameEffects=0`, `LEVELS=0` (full-res textures), `Aspect_16_9=0` (Hor+ widescreen), `CharacterReduction=65535`, and `1920x1080x32`.
-- On `DLL_PROCESS_ATTACH`, `d3d8.dll` IAT-hooks `Eden.exe`'s `ADVAPI32.dll` (`RegOpenKeyA`, `RegCreateKeyA`, `RegCreateKeyExA`, `RegQueryValueExA`, `RegSetValueExA`, `RegCloseKey`) and serves Remix's graphics overrides **strictly in memory** while blocking writes to those graphics keys. Vanilla's HKCU registry stays untouched.
+Both vanilla and Remix `Eden.exe` read graphics settings from `HKCU\Software\Core Design\Project Eden\1.0\GfxHardware` (specifically `GfxCard`, `<AdapterGUID>\D3DDevice`, and `<AdapterGUID>\HAL 888`).
+- **Dual-GUID & startup-order quirk:** `Eden.exe` opens `GfxHardware` *before* loading `d3d8.dll`, caches the `HKEY`, and later validates `GfxCard` against `IDirect3D8::GetAdapterIdentifier(0)`. Vanilla D3D8 and DXVK/RTX Remix report *different* adapter GUIDs — so after launching vanilla, Remix previously saw a `GfxCard` GUID mismatch and skipped `HAL 888` entirely (falling back to `1024x768`, `DrawFog=1`, `TEXTURE_LIGHTMAP=1`).
+- Vanilla needs `DrawFog=1` and `TEXTURE_LIGHTMAP=1` (and its own `GfxCard` GUID) to look authentic.
+- RTX Remix needs `DrawFog=0` (prevents Core Design's 2-pass coplanar Z-fighting fog mesh), `TEXTURE_LIGHTMAP=0`, `TEXTURE_BUMP=0`, `TEXTURE_ENVIROMENT=0`, `LastFrameEffects=0`, `LEVELS=0` (full-res textures), `Aspect_16_9=0` (Hor+ widescreen), `CharacterReduction=65535`, and a valid `1920x1080x32` display mode (`Refresh` dynamically matched via `EnumAdapterModes`).
+- On `DLL_PROCESS_ATTACH`, `d3d8.dll` IAT-hooks `Eden.exe`'s `ADVAPI32.dll` (`RegOpenKeyA`, `RegCreateKeyA`, `RegCreateKeyExA`, `RegQueryValueExA`, `RegSetValueExA`, `RegCloseKey`). Inside `Direct3DCreate8`, it queries Remix's live adapter GUID, `VendorId`, `DeviceId`, and `1920x1080` refresh rate, then intercepts `GfxCard`, `D3DDevice`, and all Remix graphics settings **strictly in memory** while blocking writes to `GfxCard` and graphics overrides. Vanilla's HKCU registry stays 100% untouched.
 
 ---
 

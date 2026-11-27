@@ -1,6 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -72,9 +73,32 @@ static constexpr DWORD D3DRS_COLORWRITEENABLE = 168;
 
 static constexpr DWORD D3DUSAGE_WRITEONLY     = 0x00000008;
 static constexpr DWORD D3DFMT_A8R8G8B8        = 21;
+static constexpr DWORD D3DFMT_X8R8G8B8        = 22;
 static constexpr DWORD D3DFMT_INDEX16         = 101;
 static constexpr DWORD D3DFMT_INDEX32         = 102;
 static constexpr DWORD D3DPOOL_MANAGED        = 1;
+
+struct D3DDISPLAYMODE8 {
+    UINT  Width;
+    UINT  Height;
+    UINT  RefreshRate;
+    DWORD Format;
+};
+
+struct D3DADAPTER_IDENTIFIER8 {
+    char          Driver[512];
+    char          Description[512];
+    LARGE_INTEGER DriverVersion;
+    DWORD         VendorId;
+    DWORD         DeviceId;
+    DWORD         SubSysId;
+    DWORD         Revision;
+    GUID          DeviceIdentifier;
+    DWORD         WHQLLevel;
+};
+static_assert(offsetof(D3DADAPTER_IDENTIFIER8, VendorId) == 0x408, "D3DADAPTER_IDENTIFIER8::VendorId ABI mismatch");
+static_assert(offsetof(D3DADAPTER_IDENTIFIER8, DeviceId) == 0x40C, "D3DADAPTER_IDENTIFIER8::DeviceId ABI mismatch");
+static_assert(offsetof(D3DADAPTER_IDENTIFIER8, DeviceIdentifier) == 0x418, "D3DADAPTER_IDENTIFIER8::DeviceIdentifier ABI mismatch");
 
 static constexpr DWORD D3DTSS_COLOROP         = 1;
 static constexpr DWORD D3DTSS_COLORARG1       = 2;
@@ -98,7 +122,11 @@ static constexpr DWORD D3DPT_TRIANGLESTRIP = 5;
 static constexpr DWORD D3DPT_TRIANGLEFAN   = 6;
 
 // Function pointer typedefs matching IDirect3D8 / IDirect3DDevice8 / VB / IB COM ABI
-typedef void* (WINAPI *PFN_Direct3DCreate8)(UINT SDKVersion);
+typedef void*   (WINAPI *PFN_Direct3DCreate8)(UINT SDKVersion);
+typedef HRESULT (STDMETHODCALLTYPE *PFN_D3D8_GetAdapterIdentifier)(void* self, UINT Adapter, DWORD Flags, D3DADAPTER_IDENTIFIER8* pIdentifier);
+typedef UINT    (STDMETHODCALLTYPE *PFN_D3D8_GetAdapterModeCount)(void* self, UINT Adapter);
+typedef HRESULT (STDMETHODCALLTYPE *PFN_D3D8_EnumAdapterModes)(void* self, UINT Adapter, UINT Mode, D3DDISPLAYMODE8* pMode);
+typedef HRESULT (STDMETHODCALLTYPE *PFN_D3D8_GetAdapterDisplayMode)(void* self, UINT Adapter, D3DDISPLAYMODE8* pMode);
 
 typedef ULONG   (STDMETHODCALLTYPE *PFN_Release)(void* self);
 typedef HRESULT (STDMETHODCALLTYPE *PFN_CreateDevice)(void* self, UINT Adapter, DWORD DeviceType, HWND hFocusWindow, DWORD BehaviorFlags, D3DPRESENT_PARAMETERS8* pPP, void** ppDev);
@@ -1501,12 +1529,14 @@ static bool loadBackend() {
 }
 
 static int g_regHookCount = 0;
+static void queryRemixAdapterInfo(void* d3d8);
 
 extern "C" void* WINAPI Direct3DCreate8(UINT SDKVersion) {
     if (!loadBackend()) return nullptr;
     logf("Direct3DCreate8(SDK=%u): ADVAPI32 registry isolation hooks active (%d/6)\n", SDKVersion, g_regHookCount);
     void* d3d8 = g_pfnDirect3DCreate8(SDKVersion);
     if (d3d8) {
+        queryRemixAdapterInfo(d3d8);
         void** vtbl = *reinterpret_cast<void***>(d3d8);
         std::lock_guard<std::mutex> lk(g_mtx);
         if (g_hookedVtables.insert(vtbl).second) {
@@ -1517,10 +1547,17 @@ extern "C" void* WINAPI Direct3DCreate8(UINT SDKVersion) {
 }
 
 // --- In-Memory Registry Overrides for Remix Isolation ---
-// Both vanilla Project Eden and RTX Remix read HKCU\Software\Core Design\Project Eden\1.0\GfxHardware\...\HAL 888.
-// By intercepting Eden.exe's ADVAPI32 registry reads/writes strictly in memory when d3d8.dll is loaded,
-// Remix always gets clean path-tracing-safe settings (DrawFog=0, TEXTURE_LIGHTMAP=0, LEVELS=0, etc.)
-// while the user's vanilla GOG installation and Windows Registry stay 100% untouched!
+// Both vanilla Project Eden and RTX Remix read HKCU\Software\Core Design\Project Eden\1.0\GfxHardware.
+// Important engine details (verified from Eden.exe):
+//  1. Eden.exe opens HKCU\...\GfxHardware BEFORE LoadLibraryA("d3d8") and caches its HKEY handle.
+//  2. Eden.exe reads "GfxCard" (a 32-hex adapter GUID) from that cached handle and compares it against
+//     IDirect3D8::GetAdapterIdentifier(0). Vanilla D3D8 and DXVK/Remix report DIFFERENT adapter GUIDs!
+//     If "GfxCard" holds vanilla's GUID, Eden.exe bails out before reading HAL 888 and falls back to 1024x768 + DrawFog=1.
+//  3. When loading HAL 888 settings, Eden.exe validates VendorID, DeviceID, and (Width, Height, Pixel, Refresh)
+//     against EnumAdapterModes before reading DrawFog, TEXTURE_LIGHTMAP, etc.
+// By dynamically querying Remix's adapter GUID/IDs/1080p refresh rate in Direct3DCreate8 and intercepting
+// Eden.exe's ADVAPI32 registry calls in memory, Remix always gets clean 1920x1080 path-tracing-safe settings
+// while vanilla's GfxCard and Windows Registry settings remain 100% untouched!
 
 typedef LONG (WINAPI *PFN_RegOpenKeyA)(HKEY, LPCSTR, PHKEY);
 typedef LONG (WINAPI *PFN_RegCreateKeyA)(HKEY, LPCSTR, PHKEY);
@@ -1538,7 +1575,74 @@ static PFN_RegCloseKey      g_origRegCloseKey      = nullptr;
 
 static std::mutex g_regMtx;
 static std::unordered_set<HKEY> g_edenGfxKeys;
-static bool g_regHooksInstalled = false;
+static bool  g_regHooksInstalled = false;
+static bool  g_hasRemixAdapterInfo = false;
+static char  g_remixAdapterGuidHex[33] = {};
+static DWORD g_remixVendorId = 0;
+static DWORD g_remixDeviceId = 0;
+static bool  g_has1080pMode = false;
+static DWORD g_remixBestRefresh = 0;
+
+static void queryRemixAdapterInfo(void* d3d8) {
+    if (!d3d8) return;
+    void** vtbl = *reinterpret_cast<void***>(d3d8);
+    auto pfnGetIdent = reinterpret_cast<PFN_D3D8_GetAdapterIdentifier>(vtbl[5]);
+    auto pfnGetCount = reinterpret_cast<PFN_D3D8_GetAdapterModeCount>(vtbl[6]);
+    auto pfnEnumMode = reinterpret_cast<PFN_D3D8_EnumAdapterModes>(vtbl[7]);
+    auto pfnGetDisp  = reinterpret_cast<PFN_D3D8_GetAdapterDisplayMode>(vtbl[8]);
+
+    D3DADAPTER_IDENTIFIER8 ident = {};
+    if (FAILED(pfnGetIdent(d3d8, 0, 0, &ident))) return;
+
+    char guidHex[33] = {};
+    const uint8_t* rawGuid = reinterpret_cast<const uint8_t*>(&ident.DeviceIdentifier);
+    for (int i = 0; i < 16; ++i) {
+        sprintf(guidHex + i * 2, "%02X", rawGuid[i]);
+    }
+    guidHex[32] = '\0';
+
+    D3DDISPLAYMODE8 disp = {};
+    UINT desktopHz = 0;
+    if (SUCCEEDED(pfnGetDisp(d3d8, 0, &disp))) {
+        desktopHz = disp.RefreshRate;
+    }
+
+    UINT modeCount = pfnGetCount(d3d8, 0);
+    bool found1080p = false;
+    UINT bestHz = 0;
+    for (UINT i = 0; i < modeCount; ++i) {
+        D3DDISPLAYMODE8 m = {};
+        if (SUCCEEDED(pfnEnumMode(d3d8, 0, i, &m))) {
+            if (m.Width == 1920 && m.Height == 1080 && m.Format == D3DFMT_X8R8G8B8) {
+                if (!found1080p) {
+                    found1080p = true;
+                    bestHz = m.RefreshRate;
+                }
+                if (desktopHz > 0 && m.RefreshRate == desktopHz) {
+                    bestHz = m.RefreshRate;
+                    break;
+                }
+                if (m.RefreshRate > bestHz) {
+                    bestHz = m.RefreshRate;
+                }
+            }
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lk(g_regMtx);
+        memcpy(g_remixAdapterGuidHex, guidHex, sizeof(g_remixAdapterGuidHex));
+        g_remixVendorId = ident.VendorId;
+        g_remixDeviceId = ident.DeviceId;
+        g_has1080pMode = found1080p;
+        g_remixBestRefresh = bestHz;
+        g_hasRemixAdapterInfo = true;
+    }
+
+    logf("  Remix adapter detected: GUID=%s VendorID=0x%04X(%u) DeviceID=0x%04X(%u) 1920x1080=%s@%uHz (desktop=%uHz, modes=%u)\n",
+         guidHex, ident.VendorId, ident.VendorId, ident.DeviceId, ident.DeviceId,
+         found1080p ? "yes" : "no", bestHz, desktopHz, modeCount);
+}
 
 static bool containsInsensitive(const char* hay, const char* needle) {
     if (!hay || !needle) return false;
@@ -1552,11 +1656,18 @@ static bool containsInsensitive(const char* hay, const char* needle) {
 
 static bool lookupRemixRegistryOverride(const char* valueName, DWORD& outVal) {
     if (!valueName) return false;
+    if (g_hasRemixAdapterInfo) {
+        if (_stricmp(valueName, "VendorID") == 0) { outVal = g_remixVendorId; return true; }
+        if (_stricmp(valueName, "DeviceID") == 0) { outVal = g_remixDeviceId; return true; }
+    }
+    if (g_has1080pMode) {
+        if (_stricmp(valueName, "Width")   == 0) { outVal = 1920; return true; }
+        if (_stricmp(valueName, "Height")  == 0) { outVal = 1080; return true; }
+        if (_stricmp(valueName, "Pixel")   == 0) { outVal = 32;   return true; }
+        if (_stricmp(valueName, "Refresh") == 0) { outVal = g_remixBestRefresh; return true; }
+    }
     struct Entry { const char* name; DWORD value; };
     static const Entry kOverrides[] = {
-        { "Width",                        1920 },
-        { "Height",                       1080 },
-        { "Pixel",                        32 },
         { "HWTNL",                        1 },
         { "OPTIONAL_DYNAMICLIGHTS",       1 },
         { "LastFrameEffects",             0 },
@@ -1579,11 +1690,27 @@ static bool lookupRemixRegistryOverride(const char* valueName, DWORD& outVal) {
     return false;
 }
 
+static LONG serveStringOverride(const char* valueName, const char* strVal, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData) {
+    DWORD needed = static_cast<DWORD>(strlen(strVal) + 1);
+    if (lpType) *lpType = REG_SZ;
+    if (lpData) {
+        if (lpcbData && *lpcbData < needed) {
+            *lpcbData = needed;
+            return ERROR_MORE_DATA;
+        }
+        memcpy(lpData, strVal, needed);
+        logf("  REG [OVERRIDE-READ] %s = \"%s\"\n", valueName, strVal);
+    }
+    if (lpcbData) *lpcbData = needed;
+    return ERROR_SUCCESS;
+}
+
 static void trackIfGfxKey(HKEY parent, LPCSTR subKey, HKEY result) {
     if (!result) return;
     std::lock_guard<std::mutex> lk(g_regMtx);
     bool parentTracked = (g_edenGfxKeys.find(parent) != g_edenGfxKeys.end());
-    if (parentTracked || containsInsensitive(subKey, "GfxHardware") || containsInsensitive(subKey, "HAL ")) {
+    bool matchesGuid = g_hasRemixAdapterInfo && subKey && containsInsensitive(subKey, g_remixAdapterGuidHex);
+    if (parentTracked || matchesGuid || containsInsensitive(subKey, "GfxHardware") || containsInsensitive(subKey, "HAL ")) {
         g_edenGfxKeys.insert(result);
     }
 }
@@ -1624,11 +1751,32 @@ static LONG WINAPI Hook_RegCloseKey(HKEY hKey) {
 }
 
 static LONG WINAPI Hook_RegQueryValueExA(HKEY hKey, LPCSTR lpValueName, LPDWORD lpReserved, LPDWORD lpType, LPBYTE lpData, LPDWORD lpcbData) {
+    if (lpValueName && _stricmp(lpValueName, "GfxCard") == 0) {
+        char guidCopy[33] = {};
+        bool haveGuid = false;
+        {
+            std::lock_guard<std::mutex> lk(g_regMtx);
+            if (g_hasRemixAdapterInfo) {
+                // Eden.exe opens HKCU\...\GfxHardware before loading d3d8.dll, so record its HKEY here.
+                g_edenGfxKeys.insert(hKey);
+                memcpy(guidCopy, g_remixAdapterGuidHex, sizeof(guidCopy));
+                haveGuid = true;
+            }
+        }
+        if (haveGuid) {
+            return serveStringOverride(lpValueName, guidCopy, lpType, lpData, lpcbData);
+        }
+    }
+
     bool isGfx = false;
     {
         std::lock_guard<std::mutex> lk(g_regMtx);
         isGfx = (g_edenGfxKeys.find(hKey) != g_edenGfxKeys.end());
     }
+    if (isGfx && lpValueName && _stricmp(lpValueName, "D3DDevice") == 0) {
+        return serveStringOverride(lpValueName, "HAL 888", lpType, lpData, lpcbData);
+    }
+
     DWORD overrideVal = 0;
     if (isGfx && lookupRemixRegistryOverride(lpValueName, overrideVal)) {
         if (lpType) *lpType = REG_DWORD;
@@ -1638,22 +1786,27 @@ static LONG WINAPI Hook_RegQueryValueExA(HKEY hKey, LPCSTR lpValueName, LPDWORD 
                 return ERROR_MORE_DATA;
             }
             memcpy(lpData, &overrideVal, sizeof(DWORD));
+            logf("  REG [OVERRIDE-READ] %s = %u\n", lpValueName, overrideVal);
         }
         if (lpcbData) *lpcbData = sizeof(DWORD);
-        logf("  REG [OVERRIDE-READ] %s = %u\n", lpValueName, overrideVal);
         return ERROR_SUCCESS;
     }
     return g_origRegQueryValueExA(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
 }
 
 static LONG WINAPI Hook_RegSetValueExA(HKEY hKey, LPCSTR lpValueName, DWORD Reserved, DWORD dwType, const BYTE* lpData, DWORD cbData) {
+    if (lpValueName && _stricmp(lpValueName, "GfxCard") == 0) {
+        // Never overwrite vanilla Project Eden's active GfxCard adapter GUID in HKCU
+        logf("  REG [BLOCKED-WRITE] GfxCard (preserving vanilla HKCU)\n");
+        return ERROR_SUCCESS;
+    }
     bool isGfx = false;
     {
         std::lock_guard<std::mutex> lk(g_regMtx);
         isGfx = (g_edenGfxKeys.find(hKey) != g_edenGfxKeys.end());
     }
     DWORD dummy = 0;
-    if (isGfx && lookupRemixRegistryOverride(lpValueName, dummy)) {
+    if (isGfx && lpValueName && (_stricmp(lpValueName, "D3DDevice") == 0 || lookupRemixRegistryOverride(lpValueName, dummy))) {
         // Keep Remix's graphics overrides in memory so vanilla HKCU registry settings stay untouched
         return ERROR_SUCCESS;
     }
