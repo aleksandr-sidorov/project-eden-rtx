@@ -39,9 +39,12 @@ anything you edit in **RTX Remix Toolkit** (or in VS Code / agent edits) inside 
 
 ### Step B — Open Our Mod in RTX Remix Toolkit
 1. Open the **NVIDIA RTX Remix** app (installed via NVIDIA App).
-2. Choose **Modding → Open Project** (or **Create Project** if linking a capture for the first time):
-   - **Mod file:** `D:\Projects\project-eden-rtx\mod\mod.usda`
+2. First time only, click **New** → choose **Edit** (*"Create a project to edit an existing mod"* — do **not** use **Create**, which makes a duplicate blank `mod.usda`):
+   - **Project File Location:** `D:\Projects\project-eden-rtx\toolkit_project\project_eden.usda` *(gitignored local wrapper so Toolkit's generated `deps/` symlinks stay out of `mod/`)*
+   - **Remix Directory:** `D:\Projects\project-eden-rtx\runtime\rtx-remix`
+   - **Mod to Edit:** `eden_base` (`runtime\rtx-remix\mods\eden_base\mod.usda` → junctioned to `D:\Projects\project-eden-rtx\mod\mod.usda`)
    - **Capture stage:** select a capture from `D:\Projects\project-eden-rtx\runtime\rtx-remix\captures\capture_*.usd`
+   *(Next time, simply click **Open** or **Resume** to reopen `toolkit_project\project_eden.usda`!)*
 3. Open the **Layers** panel (think: git branches / CSS layers!):
    - You'll see `mod.usda` with our sublayers: `intro_lights.usda`, `menu_lights.usda`, `shared_materials.usda`.
    - **Always set the right sublayer as the Edit Target** (e.g. `menu_lights.usda` when placing Main Menu lights) before creating lights or editing materials so diffs stay clean and modular!

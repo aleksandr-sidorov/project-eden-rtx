@@ -12,14 +12,20 @@ Each issue below is sized for **one clean agentic / co-pilot session** with clea
   - Remix launch loads `mod/mod.usda` + `mod/layers/shared_materials.usda` and shows the crisp path-traced bathroom mirror.
   - `runtime/rtx-remix/logs/eden_d3d8_shim.log` confirms `ADVAPI32` registry overrides active (`6/6`).
 
-## Issue #2 — Main Menu: Capture & Physical Megacity Lighting (`menu_lights.usda`)
-- **Labels:** `lighting`, `toolkit`, `milestone-1`
-- **Goal:** Fix the pitch-black Main Menu background by capturing the Main Menu scene and authoring moody 2001 cyberpunk lighting in `mod/layers/menu_lights.usda` using RTX Remix Toolkit (guided hands-on session!).
-- **Acceptance Criteria:**
-  - Clean Main Menu capture taken into `runtime/rtx-remix/captures/`.
-  - Skyscraper lit-window textures given controlled emissive overrides (`enable_emission = true`).
-  - Directional rim / city-canyon lights anchored to static Main Menu mesh hashes so the megacity architecture reads clearly behind the *PROJECT EDEN* logo without washing out the moody dark vibe.
-  - Works cleanly with `rtx.fallbackLightMode = 1` (camera flashlight off when scene lights exist).
+## Issue #2 (Epic) — Main Menu Vertical Slice: Modern Megacity & 4K UI
+- **Labels:** `epic`, `milestone-1`
+- **Goal:** Transform Project Eden's Main Menu into a faithful, modern path-traced vertical slice covering lighting, PBR materials, hero 3D geometry, and sharp 4K UI — broken into 4 focused native GitHub sub-issues (one USD sublayer per pass):
+  - **Sub-issue A — Main Menu: Vanilla References, Capture & Physical Megacity Lighting (`menu_lights.usda`)** (`lighting`, `toolkit`, `milestone-1`)
+    - Capture multiple **vanilla GOG Main Menu reference screenshots** across the camera sweep (`references/main_menu_vanilla/`) to lock in Core Design's authentic 2001 mood, color palette, fog depth, and lit-window rhythm.
+    - Capture a clean `1920x1080` Remix USD scene of the Main Menu into `runtime/rtx-remix/captures/` and wire up the Toolkit `Edit` workspace (`toolkit_project/project_eden.usda`).
+    - Author controlled emissive skyscraper window overrides (`enable_emission = true`) and directional rim / city-canyon USD lights anchored to static Main Menu mesh hashes in `mod/layers/menu_lights.usda`.
+    - Verify balanced moody lighting with `rtx.fallbackLightMode = 1` (camera flashlight off when scene lights exist).
+  - **Sub-issue B — Main Menu: Megacity PBR Materials (`menu_materials.usda`)** (`materials`, `cc0-pbr`, `toolkit`, `milestone-1`)
+    - Replace flat 2001 skyscraper concrete, metal, rooftop, and glass textures (plus steam/glow effects) with authentic CC0 PBR maps (`Albedo`, `Roughness`, `Normal`, `Metallic`) matching the vanilla reference palette.
+  - **Sub-issue C — Main Menu: Hero 3D Mesh Upgrades (`menu_meshes.usda`)** (`meshes`, `toolkit`, `milestone-1`)
+    - Upgrade key foreground/hero megacity silhouettes (central towers, rooftop antennas/vents, flying traffic ships) with higher-detail 3D USD replacement meshes.
+  - **Sub-issue D — Main Menu: Sharp 4K Logo, Cursor & Font UI (`menu_ui.usda`)** (`ui`, `comfyui`, `milestone-1`)
+    - Identify the 5 Main Menu `XYZRHW` UI texture hashes (chrome *PROJECT EDEN* logo, menu font atlas, cursor) and replace them with razor-sharp 4K assets preserving Core Design's exact typography and style.
 
 ## Issue #3 — Intro Bathroom: Physical Fluorescent Lighting & Vent Fan Polish (`intro_lights.usda`)
 - **Labels:** `lighting`, `shim`, `toolkit`, `milestone-1`

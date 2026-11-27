@@ -1,6 +1,13 @@
 # Isolated Remix execution directory (contains linked GOG assets, NVIDIA Remix binaries, captures, logs)
 runtime/
 
+# Local RTX Remix Toolkit workspace wrapper (contains generated deps/ symlinks & local project stage;
+# actual tracked mod layers live in mod/ via runtime/rtx-remix/mods/eden_base)
+toolkit_project/
+
+# Local vanilla reference screenshots / moodboard comparisons (avoid bloating Git with raw captures)
+references/
+
 # Build artifacts for C++ d3d8 shim
 src/d3d8_shim/*.obj
 src/d3d8_shim/*.lib
